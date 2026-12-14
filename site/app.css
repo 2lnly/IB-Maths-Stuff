@@ -436,3 +436,41 @@ h2 .sub { font-weight: 400; color: var(--muted); font-size: 13px; }
   .mcq-card { padding: 12px; }
   .nav a { min-height: 44px; display: inline-flex; align-items: center; }
 }
+
+/* ------------------------------------------------------------ scratch work and split view */
+.feed-mode { display: grid; gap: 6px; margin: 12px 0; font-size: 14px; }
+.feed-mode select { width: 100%; min-height: 48px; padding: 8px; font-size: 16px; }
+.work-launch { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.work-question { overflow-wrap: anywhere; }
+.work-open .work-question { max-height: 42vh; max-height: 42svh; overflow: auto; overscroll-behavior: contain; border-bottom: 1px solid var(--line); }
+.work-question:focus-visible { outline-offset: -2px; }
+.work-panel { margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--alt); color: var(--fg); min-width: 0; }
+.work-tabs, .work-drawtools { display: flex; flex-wrap: wrap; gap: 6px; }
+.work-panel button, .work-dialog button { min-height: 44px; padding: 8px 12px; font-size: 14px; border-radius: 6px; touch-action: manipulation; }
+.work-panel .work-tabs button { flex: 1 1 auto; }
+.work-hint { margin: 8px 0; }
+.work-board { background: #fff; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.work-board .work-svg { width: 100%; height: 240px; height: min(28svh, 280px); display: block; touch-action: none; cursor: crosshair; }
+.work-drawtools { margin-top: 8px; }
+.work-notes { display: grid; gap: 6px; font-size: 14px; }
+.work-notes textarea { width: 100%; min-height: 120px; max-height: 35svh; padding: 10px; resize: vertical; border: 1px solid var(--btn-line); border-radius: 6px; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, sans-serif; }
+.work-status { min-height: 1.45em; margin-top: 8px; }
+.work-image { position: relative; }
+.work-ink { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.work-ink.is-drawing { pointer-events: auto; touch-action: none; cursor: crosshair; }
+.work-dialog { position: fixed; inset: 0; bottom: auto; width: min(100%, 1000px); max-width: 100%; height: 100vh; height: 100dvh; max-height: none; margin: 0 auto; padding: 0; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+.work-dialog[open] { display: grid; grid-template-rows: auto minmax(100px, 42%) minmax(0, 1fr); }
+.work-dialog::backdrop { background: #0008; }
+.work-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.work-dialog-head strong { font-size: 14px; overflow-wrap: anywhere; }
+.work-dialog-head button { flex-shrink: 0; }
+.work-dialog-question { min-height: 0; overflow: hidden; border-bottom: 2px solid var(--line); }
+.work-dialog .work-question { height: 100%; max-height: none; overflow: auto; overscroll-behavior: contain; padding: 8px 12px; }
+.work-dialog .pageimg { width: 100%; }
+.work-dialog-pad { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 8px max(8px, env(safe-area-inset-bottom)); }
+.work-dialog .work-panel { margin: 8px 0 0; }
+.work-panel [hidden], .work-dialog [hidden] { display: none; }
+@media print {
+  .work-launch, .work-panel, .work-dialog { display: none !important; }
+  .work-open .work-question { max-height: none; overflow: visible; }
+}

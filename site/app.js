@@ -694,9 +694,10 @@
 
   var VIEWS = {
     questions: viewQuestions, q: viewQuestion, papers: viewPapers, paper: viewPaper,
-    topics: viewTopics, practice: viewPractice, mcq: viewMcq, help: viewHelp
+    topics: viewTopics, practice: viewPractice, mcq: viewMcq, scroll: viewMcq, help: viewHelp
   };
   function route() {
+    if (window.QWork) window.QWork.disposeAll();
     if (mcqObserver) { mcqObserver.disconnect(); mcqObserver = null; }
     var rt = parseHash();
     routedHash = location.hash;
@@ -707,7 +708,7 @@
     if (rt.view === "questions") lastQuestionsHash = location.hash || "#/questions";
     $$(".nav a").forEach(function (a) {
       var v = a.getAttribute("data-nav");
-      var cur = v === rt.view || (v === "questions" && rt.view === "q") || (v === "papers" && rt.view === "paper");
+      var cur = v === rt.view || (v === "questions" && rt.view === "q") || (v === "papers" && rt.view === "paper") || (v === "scroll" && rt.view === "mcq");
       if (cur) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
       if (v === "questions") a.setAttribute("href", lastQuestionsHash);
       if (v === "practice" && rt.view !== "practice") a.setAttribute("href", hashOf("practice", "", pick(parseHashStr(lastQuestionsHash).params, FILTER_KEYS)));
@@ -1646,23 +1647,32 @@
     heads[n].focus({ preventScroll: true });
   }
 
-  // ---------------------------------------------------------------- Phone MCQ feed
-  var mcqObserver = null, mcqSessions = new Map(), mcqSaved = null;
-  try {
-    var savedMcq = JSON.parse(localStorage.getItem("qdb-mcq") || "null");
-    if (savedMcq && typeof savedMcq.seed === "string" && savedMcq.answers && typeof savedMcq.answers === "object") mcqSaved = savedMcq;
-  } catch (e) { /* storage unavailable */ }
+  // ---------------------------------------------------------------- Scrolling practice
+  var mcqObserver = null, mcqSessions = new Map(), feedSaved = {};
+  var FEED_MODES = { mcq: { subject: "physics", title: "Physics MCQs" },
+    physics: { subject: "physics", title: "Physics written questions" }, math: { subject: "math", title: "Maths questions" } };
+  Object.keys(FEED_MODES).forEach(function (mode) {
+    try {
+      var saved = JSON.parse(localStorage.getItem("qdb-scroll-" + mode) ||
+        (mode === "mcq" ? localStorage.getItem("qdb-mcq") : null) || "null");
+      if (saved && typeof saved.seed === "string" && saved.answers && typeof saved.answers === "object" && !Array.isArray(saved.answers)) {
+        saved.mode = mode; feedSaved[mode] = saved;
+      }
+    } catch (e) { /* storage unavailable */ }
+  });
 
   function mcqKeys(r) {
     var key = String(r.mcq || "").trim().toUpperCase();
     return /^[A-D](?:\s*[,/|&]\s*[A-D])*$/.test(key) ? key.match(/[A-D]/g) : [];
   }
-  function mcqPool(S, topic, syllabus) {
+  function mcqPool(S, topic, syllabus) { return feedPool(S, topic, syllabus, "mcq"); }
+  function feedPool(S, topic, syllabus, mode) {
     // A drill needs a trustworthy answer and a complete question. Keep problematic keys in the catalogue.
     return dedupeRows(S.rows.filter(function (r) {
-      return r.type === "mcq" && mcqKeys(r).length && r.ans === "ok" && !r.disputed &&
+      return (mode === "mcq" ? r.type === "mcq" && mcqKeys(r).length : r.type !== "mcq" &&
+        !!(r.msImg || r.mstext || S.textFile)) && r.ans === "ok" && !r.disputed &&
         !r.removed && !r.partRemoved && !hasFlag(r, "source-incomplete") && !hasFlag(r, "crop-bad") &&
-        !!(r.img || r.text) && (!topic || r.tset.has(topic)) && (!syllabus || r.ex.sy === syllabus);
+        !!(r.img || r.text || S.textFile) && (!topic || r.tset.has(topic)) && (!syllabus || r.ex.sy === syllabus);
     }));
   }
   function mcqResult(r, answer) {
@@ -1671,28 +1681,29 @@
     return mcqKeys(r).indexOf(answer) >= 0 ? "correct" : "incorrect";
   }
   function saveMcq(state) {
-    mcqSaved = state;
-    try { localStorage.setItem("qdb-mcq", JSON.stringify(state)); } catch (e) { /* practice still works */ }
+    feedSaved[state.mode] = state;
+    try { localStorage.setItem("qdb-scroll-" + state.mode, JSON.stringify(state)); } catch (e) { /* practice still works */ }
   }
   function viewMcq(rt) {
-    main.setAttribute("data-view", "mcq");
-    title("Physics MCQs");
-    var S = DB.byId.physics, p = rt.params;
-    if (!S) { main.innerHTML = "<h1>Physics MCQs</h1><p>No physics questions are available.</p>"; return; }
+    main.setAttribute("data-view", rt.view);
+    var p = rt.params, mode = Object.prototype.hasOwnProperty.call(FEED_MODES, p.mode) ? p.mode : "mcq";
+    var config = FEED_MODES[mode], S = DB.byId[config.subject], mcqSaved = feedSaved[mode];
+    title(config.title);
+    if (!S) { main.innerHTML = "<h1>Scroll practice</h1><p>No questions are available for this subject.</p>"; return; }
     if (!p.seed) {
       var resume = !p.topic && !p.syllabus && mcqSaved;
-      go(hashOf("mcq", "", resume ? pick(mcqSaved, ["seed", "topic", "syllabus"]) : assign(p, { seed: newSeed() })), true);
+      go(hashOf(rt.view, "", resume ? pick(mcqSaved, ["mode", "seed", "topic", "syllabus"]) : assign(p, { mode: mode, seed: newSeed() })), true);
       return;
     }
     var topic = p.topic || "", syllabus = p.syllabus || "";
-    var key = JSON.stringify([p.seed, topic, syllabus]);
+    var key = JSON.stringify([mode, p.seed, topic, syllabus]);
     var state = mcqSessions.get(key);
     if (!state) {
-      state = mcqSaved && JSON.stringify([mcqSaved.seed, mcqSaved.topic || "", mcqSaved.syllabus || ""]) === key ? mcqSaved :
-        { seed: p.seed, topic: topic, syllabus: syllabus, answers: {}, shown: 0 };
+      state = mcqSaved && JSON.stringify([mode, mcqSaved.seed, mcqSaved.topic || "", mcqSaved.syllabus || ""]) === key ? mcqSaved :
+        { mode: mode, seed: p.seed, topic: topic, syllabus: syllabus, answers: {}, shown: 0 };
       mcqSessions.set(key, state);
     }
-    var pool = mcqPool(S, topic, syllabus);
+    var pool = feedPool(S, topic, syllabus, mode);
     var set = practiceSet(pool, pool.length, p.seed), shown = 0;
     function option(value, label, selected) {
       return '<option value="' + esc(value) + '"' + (value === selected ? ' selected' : '') + '>' + esc(label) + '</option>';
@@ -1705,8 +1716,11 @@
     if (topic && !S.codes.has(topic)) topicOptions += option(topic, "Unknown topic: " + topic, topic);
     var syllabusOptions = option("", "All years", syllabus) + S.syllabuses.map(function (sy) { return option(sy.id, sy.name, syllabus); }).join("");
     if (syllabus && !S.syllabuses.some(function (sy) { return sy.id === syllabus; })) syllabusOptions += option(syllabus, "Unknown syllabus", syllabus);
-    main.innerHTML = '<div class="mcq-feed"><header class="mcq-intro"><h1>Physics MCQs</h1>' +
-      '<p>Pick an answer, check it straight away, and scroll to the next question.</p>' +
+    main.innerHTML = '<div class="mcq-feed"><header class="mcq-intro"><h1>' + esc(config.title) + '</h1>' +
+      '<label class="feed-mode">Scroll practice<select id="feed-mode">' + Object.keys(FEED_MODES).map(function (key) {
+        return option(key, FEED_MODES[key].title, mode);
+      }).join("") + '</select></label><p>' + (mode === "mcq" ? 'Pick an answer and check it straight away.' : 'Work through a question, then reveal its markscheme.') +
+      ' Scroll for the next question.</p>' +
       '<div class="mcq-filters"><label>Topic<select id="mcq-topic">' + topicOptions + '</select></label>' +
       '<label>Papers<select id="mcq-syllabus">' + syllabusOptions + '</select></label></div>' +
       '<div class="mcq-tools"><button id="mcq-shuffle" type="button">New shuffle</button><span>' + plural(set.length, "question") + '</span></div>' +
@@ -1722,13 +1736,31 @@
         if (result === "revealed") revealed++;
         else if (result !== "unanswered") { answered++; if (result === "correct") correct++; }
       });
-      $("#mcq-score").textContent = correct + " / " + answered + " correct · " + revealed + " revealed";
+      $("#mcq-score").textContent = mode === "mcq" ? correct + " / " + answered + " correct · " + revealed + " revealed" : revealed + " / " + set.length + " answers revealed";
     }
     function feedback(card, r) {
       var answer = state.answers[r.id];
       var status = mcqResult(r, answer);
       if (status === "unanswered") return;
       var keys = mcqKeys(r), correct = status === "correct";
+      if (mode !== "mcq") {
+        var reveal = $("[data-reveal]", card), solution = $(".mcq-feedback", card);
+        reveal.textContent = "Hide answer"; reveal.setAttribute("aria-expanded", "true");
+        solution.hidden = false;
+        function showSolution() {
+          if (!solution.isConnected) return;
+          solution.innerHTML = msHtml(r, "h3", "Markscheme") +
+            '<a href="' + hashOf("q", r.id, {}) + '">Question details</a>';
+          upgradeTex(solution);
+        }
+        if (!r.msImg && r.mstext == null && S.textState !== "ready") {
+          solution.textContent = "Loading markscheme…";
+          ensureText([S]).then(showSolution, function () {
+            solution.textContent = "Could not load the markscheme. Hide and reveal the answer to retry.";
+          });
+        } else showSolution();
+        return;
+      }
       $$("[data-choice]", card).forEach(function (button) {
         var choice = button.getAttribute("data-choice"), accepted = keys.indexOf(choice) >= 0;
         button.disabled = true;
@@ -1753,21 +1785,28 @@
         card.className = "mcq-card"; card.setAttribute("data-id", r.id); card.setAttribute("aria-labelledby", id);
         card.innerHTML = '<div class="mcq-cardhead"><h2 id="' + id + '">Question ' + (shown + 1) + '</h2>' +
           '<span class="note">' + esc(r.ex.session + " " + r.ex.year + " · Paper " + r.ex.paper + (r.ex.tz ? " · " + r.ex.tz : "") + " · Q" + r.num) + '</span></div>' +
-          questionImage(r) +
+          '<div class="work-launch"><button type="button" data-work-open aria-expanded="false">Draw / type</button>' +
+          '<button type="button" data-work-split>Split view</button></div>' +
+          '<div class="work-question" data-work-question tabindex="0" aria-label="Question content">' + questionImage(r) +
           (r.img ? '<a class="mcq-enlarge" href="' + imgUrl(r.ex, r.img) + '" target="_blank" rel="noopener">Open full-size image</a>' : '') +
-          '<details class="mcq-text"><summary>Read question text</summary><div class="mcq-transcription"></div></details>' +
-          '<div class="mcq-choices" role="group" aria-label="Answer question ' + (shown + 1) + '">' + ["A", "B", "C", "D"].map(function (letter) {
+          '<details class="mcq-text"><summary>Read question text</summary><div class="mcq-transcription"></div></details></div>' +
+          '<div data-work-slot></div>' +
+          (mode === "mcq" ? '<div class="mcq-choices" role="group" aria-label="Answer question ' + (shown + 1) + '">' + ["A", "B", "C", "D"].map(function (letter) {
             return '<button type="button" data-choice="' + letter + '" aria-pressed="false">' + letter + '</button>';
-          }).join("") + '</div><button class="mcq-reveal" type="button" data-reveal>Reveal answer</button>' +
-          '<div class="mcq-feedback" role="status" aria-live="polite" hidden></div>';
+          }).join("") + '</div>' : '') + '<button class="mcq-reveal" type="button" data-reveal aria-expanded="false" aria-controls="' + id + '-answer">Reveal answer</button>' +
+          '<div id="' + id + '-answer" class="mcq-feedback"' + (mode === "mcq" ? ' role="status" aria-live="polite"' : '') + ' hidden></div>';
         cards.appendChild(card);
         feedback(card, r);
         bindText(card, r);
+        if (window.QWork) window.QWork.attach(card, r.id, config.title + " · Question " + (shown + 1));
+        if (!r.img && r.text == null && S.textState !== "ready") {
+          $(".mcq-text", card).open = true;
+        }
       }
       state.shown = shown; saveMcq(state);
       more.hidden = shown >= set.length;
       end.hidden = shown < set.length;
-      end.textContent = set.length ? "You’ve reached the end. Pick another topic or start a new shuffle." : "No MCQs match these filters. Try another topic or choose all years.";
+      end.textContent = set.length ? "You’ve reached the end. Pick another topic or start a new shuffle." : "No questions match these filters. Try another topic or choose all years.";
       if (more.hidden && mcqObserver) mcqObserver.disconnect();
       upgradeTex(cards);
     }
@@ -1787,14 +1826,25 @@
       var button = event.target.closest("[data-choice], [data-reveal]");
       if (!button) return;
       var card = button.closest(".mcq-card"), r = DB.rowById.get(card.getAttribute("data-id"));
-      if (!r || mcqResult(r, state.answers[r.id]) !== "unanswered") return;
+      if (!r) return;
+      if (mode !== "mcq") {
+        var solution = $(".mcq-feedback", card);
+        if (!solution.hidden) {
+          solution.hidden = true; button.textContent = "Reveal answer"; button.setAttribute("aria-expanded", "false");
+          return;
+        }
+      } else if (mcqResult(r, state.answers[r.id]) !== "unanswered") return;
       state.answers[r.id] = button.getAttribute("data-choice") || "reveal";
       saveMcq(state); feedback(card, r); updateScore();
     });
     function changeFilters() {
-      go(hashOf("mcq", "", { seed: newSeed(), topic: $("#mcq-topic").value, syllabus: $("#mcq-syllabus").value }));
+      go(hashOf(rt.view, "", { mode: mode, seed: newSeed(), topic: $("#mcq-topic").value, syllabus: $("#mcq-syllabus").value }));
       window.scrollTo(0, 0);
     }
+    $("#feed-mode").addEventListener("change", function () {
+      go(hashOf("scroll", "", { mode: this.value }));
+      window.scrollTo(0, 0);
+    });
     $("#mcq-topic").addEventListener("change", changeFilters);
     $("#mcq-syllabus").addEventListener("change", changeFilters);
     $("#mcq-shuffle").addEventListener("click", changeFilters);

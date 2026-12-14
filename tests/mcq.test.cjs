@@ -13,9 +13,9 @@ const context = vm.createContext({
   document: { readyState: 'loading', addEventListener() {} },
 });
 vm.runInContext(source.replace(/\}\)\(\);\s*$/, `
-  globalThis.api = { DB, ingest, finalize, mcqPool, mcqKeys, mcqResult, practiceSet };
+  globalThis.api = { DB, ingest, finalize, mcqPool, mcqKeys, mcqResult, feedPool, practiceSet };
 })();`), context);
-const { DB, ingest, finalize, mcqPool, mcqKeys, mcqResult, practiceSet } = context.api;
+const { DB, ingest, finalize, mcqPool, mcqKeys, mcqResult, feedPool, practiceSet } = context.api;
 const read = file => JSON.parse(fs.readFileSync(path.join(root, 'dist/data', file), 'utf8'));
 const index = read('index.json');
 index.subjects.forEach((meta, i) => ingest(meta, read(meta.file), i));
@@ -87,5 +87,24 @@ test('unreliable, missing and incomplete questions cannot enter a drill', () => 
     { flags: ['crop-bad'] }, { img: null, text: null }, { type: 'data' },
   ]) {
     assert.equal(mcqPool({ rows: [{ ...base, ...patch }] }, '', '').length, 0);
+  }
+});
+
+
+test('written feeds contain maths/physics questions with usable markschemes, never MCQs', () => {
+  for (const [subject, mode] of [['math', 'math'], ['physics', 'physics']]) {
+    const rows = feedPool(DB.byId[subject], '', '', mode);
+    assert.ok(rows.length > 1000);
+    for (const r of rows) {
+      assert.notEqual(r.type, 'mcq');
+      assert.equal(r.S.id, subject);
+      assert.ok(r.msImg || r.mstext);
+      if (r.msImg) assert.ok(fs.existsSync(path.join(root, 'dist/img', r.ex.id, r.msImg)));
+    }
+    console.log(`${rows.length} ${subject} written questions checked`);
+    const sample = rows.find(r => r.su.length);
+    const filtered = feedPool(DB.byId[subject], sample.su[0], sample.ex.sy, mode);
+    assert.ok(filtered.length);
+    assert.ok(filtered.every(r => r.tset.has(sample.su[0]) && r.ex.sy === sample.ex.sy));
   }
 });
