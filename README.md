@@ -8,6 +8,9 @@ classified by topic, and browsable as a static website (no server, no accounts).
 - Every question tagged with all topics/subtopics it examines (one taxonomy per subject applied to
   all years), transcribed to searchable text (LaTeX for maths), and visually checked
 - Original papers can be reconstructed in order; repeats across time zones are detected
+- **Physics MCQs** (`#/mcq`): a mobile scrolling feed with A–D answers, immediate feedback,
+  answer reveal, topic/paper filters, and progress saved on the device. Questions load as you
+  scroll; repeats, incomplete questions and uncertain keys are excluded from the drill.
 
 ## Layout
 
