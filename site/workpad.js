@@ -192,13 +192,19 @@
       question.before(questionMarker); panel.before(panelMarker);
       dialog = document.createElement("dialog"); dialog.className = "work-dialog";
       dialog.setAttribute("aria-label", label + " — split workspace");
-      dialog.innerHTML = '<div class="work-dialog-head"><strong></strong><button type="button" data-close>Back to feed</button></div>' +
+      dialog.setAttribute("data-qid", id);
+      var tools = window.QTools ? '<span class="work-dialog-tools"><button type="button" data-tool="booklet" aria-expanded="false" aria-controls="tool-booklet">Booklet</button>' +
+        '<button type="button" data-tool="calc" aria-expanded="false" aria-controls="tool-calc">Calc</button></span>' : '';
+      dialog.innerHTML = '<div class="work-dialog-head"><strong></strong>' + tools + '<button type="button" data-close>Back to feed</button></div>' +
         '<div class="work-dialog-question"></div><div class="work-dialog-pad"></div>';
       $("strong", dialog).textContent = label;
       $(".work-dialog-question", dialog).appendChild(question);
       $(".work-dialog-pad", dialog).appendChild(panel);
       var current = dialog, previousOverflow = document.body.style.overflow;
       $("[data-close]", dialog).addEventListener("click", function () { current.close(); });
+      Array.from(dialog.querySelectorAll("[data-tool]")).forEach(function (b) {
+        b.addEventListener("click", function () { window.QTools.toggle(b.getAttribute("data-tool"), b); });
+      });
       var restored = false, viewport = window.visualViewport;
       function fitViewport() {
         if (!viewport) return;
@@ -209,6 +215,8 @@
         if (restored) return;
         restored = true;
         finishStroke(); persist();
+        // Panels opened inside the dialog go back to the page before the dialog is removed.
+        if (window.QTools) window.QTools.rehost();
         questionMarker.replaceWith(question); panelMarker.replaceWith(panel);
         document.body.style.overflow = previousOverflow;
         if (viewport) { viewport.removeEventListener("resize", fitViewport); viewport.removeEventListener("scroll", fitViewport); }
@@ -218,6 +226,7 @@
       current.addEventListener("close", restoreDialog);
       document.body.appendChild(current);
       current.showModal(); document.body.style.overflow = "hidden";
+      if (window.QTools) window.QTools.rehost();
       fitViewport();
       if (viewport) { viewport.addEventListener("resize", fitViewport); viewport.addEventListener("scroll", fitViewport); }
     }

@@ -722,6 +722,7 @@
       if (viewChanged && (!ae || ae === document.body || !document.contains(ae) || !main.contains(ae))) main.focus({ preventScroll: true });
     }
     if (pendingFocus === "search") { pendingFocus = null; var sb = $("#qsearch") || $("#psearch"); if (sb) sb.focus(); }
+    if (typeof window !== "undefined" && window.QTools) window.QTools.refresh();
   }
   function title(t) { document.title = t ? t + " - " + APP : APP; }
   function shell(name, html) {
@@ -1029,6 +1030,18 @@
       else if (t.id === "qin") setParams({ "in": t.value });
     });
   }
+  // Phones show these tables as one card per row (app.css): tag each cell with its column so the
+  // card can hide what the ID already says and label the rest.
+  function cardTable(table) {
+    if (!table || !table.querySelectorAll) return;
+    var keys = $$("thead th", table).map(function (th) { var b = th.querySelector("button[data-sort]"); return b ? b.getAttribute("data-sort") : ""; });
+    $$("tbody tr", table).forEach(function (tr) {
+      var cells = tr.children;
+      if (cells.length !== keys.length) return;
+      for (var i = 0; i < cells.length; i++) if (keys[i]) cells[i].setAttribute("data-k", keys[i]);
+    });
+    table.classList.add("cards");
+  }
   function getPer(params, def) { var v = parseInt(params.per, 10); return PER_PAGE.indexOf(v) >= 0 ? v : def; }
 
   function topicCell(r) {
@@ -1188,6 +1201,7 @@
     if (!total) t += "<tr><td colspan=\"" + cols + "\" class=\"empty\">No questions match these filters.</td></tr>";
     t += "</tbody></table></div>";
     el.innerHTML = h + t + pagerHtml(total, page, per, mk, "Pagination, bottom");
+    cardTable($("#qtable", el));
     bindCsv(res);
     var dt = $("#duptoggle");
     if (dt) dt.addEventListener("click", function () { setParams({ dup: dupFor(!res.hideDup, "questions") }); var b = $("#duptoggle"); if (b) b.focus(); });
@@ -1510,6 +1524,7 @@
     out += "</tbody></table></div>" + pagerHtml(total, page, per, mk, "Pagination, bottom");
     var results = $("#results");
     results.innerHTML = out;
+    cardTable($("#ptable", results));
     if (scrollResults) { scrollResults = false; var tb = $("#ptable"); if (tb && tb.getBoundingClientRect().top < 0) tb.scrollIntoView(); }
     if (pendingFocus) {
       var links = $$("a.qid", results), target = pendingFocus === "last" ? links[links.length - 1] : links[0];
@@ -1569,7 +1584,7 @@
       [["", "Hidden"], ["inline", "Under each question"], ["end", "At the end"]].map(function (o) {
         return "<button type=\"button\" data-ms=\"" + o[0] + "\" aria-pressed=\"" + (mode === o[0]) + "\">" + o[1] + "</button>";
       }).join("") + "</span><button type=\"button\" id=\"print\">Print</button>" +
-      "<span class=\"note\">Keys: j / k next / previous question, m markscheme.</span></div>";
+      "<span class=\"note kbd-hint\">Keys: j / k next / previous question, m markscheme.</span></div>";
     if (ex.status === "partial") h += "<p class=\"warn\">Some questions of this paper could not be extracted; the list below is incomplete.</p>";
     h += questionBlocks(ex.qs, mode, function (r) { return "Question " + r.num; }, true, false, { subject: ex.S.id, exam: ex.id });
     var same = main.getAttribute("data-arg") === ex.id;
@@ -1610,7 +1625,7 @@
       var also = sections ? r.dups.filter(function (d) { return d.ex !== r.ex; }).map(function (d) {
         return "<a class=\"also\" href=\"" + hashOf("q", d.id, {}) + "\">also " + esc(examShort(d.ex)) + " Q" + esc(d.num) + "</a>";
       }).join("") : "";
-      h += "<li class=\"qblock" + (r.removed ? " removed" : "") + "\" id=\"q-" + idSafe(numbered ? String(i + 1) : r.num) + "\"><h2 class=\"qhead\" tabindex=\"-1\"><span>" + esc(headFn(r, i)) + "</span>" +
+      h += "<li class=\"qblock" + (r.removed ? " removed" : "") + "\" id=\"q-" + idSafe(numbered ? String(i + 1) : r.num) + "\" data-qid=\"" + esc(r.id) + "\"><h2 class=\"qhead\" tabindex=\"-1\"><span>" + esc(headFn(r, i)) + "</span>" +
         "<span class=\"meta\">" + esc(meta.join(" · ")) + "</span><a href=\"" + hashOf("q", r.id, linkParams || {}) + "\">details</a>" + also + "</h2>";
       if (r.removed) {
         h += "<details class=\"rmbox\"><summary>Removed from the published paper for copyright reasons; only the markscheme remains. Show what is left of the page</summary>" +
@@ -2126,7 +2141,8 @@
     });
     cov += "</tbody><tfoot><tr><th scope=\"row\">Total</th><td></td>" + tot.map(function (v) { return "<td class=\"num\">" + fmt(v) + "</td>"; }).join("") + "<td></td></tr></tfoot></table>";
     var keys = [["/", "Focus the search box"], ["j", "Next question (list: next row; question page: next question; paper: next question)"], ["k", "Previous question"],
-      ["Enter", "Open the focused question"], ["m", "Show or hide the markscheme"], ["Esc", "Leave a text field"], ["?", "This page"]];
+      ["Enter", "Open the focused question"], ["m", "Show or hide the markscheme"], ["b", "Open or close the physics data booklet"],
+      ["c", "Open or close the calculator"], ["Esc", "Leave a text field; close the booklet or calculator"], ["?", "This page"]];
     var params = [["subject", "math, physics, economics"], ["syllabus", "syllabus ids, comma separated"], ["year", "2015, 2015-2020, 2015- or -2010"],
       ["session", "May, November"], ["tz", "TZ1, TZ2, TZ3, none"], ["paper", "1, 1A, 1B, 2, 3"], ["option", "legacy paper 3 option, e.g. calculus; none"],
       ["section", "A, B, none"], ["qtype", "mcq, short, long, essay, data"], ["marks", "range, e.g. 4-8"], ["topic / sub", "taxonomy codes (needs subject); topic=none for unclassified"],
@@ -2155,6 +2171,15 @@
       "<li>The numbers next to each filter value show how many results you would get with that value, given the other filters.</li>" +
       "<li>Every view is described by its address, so a filtered list, a question or a practice set can be bookmarked or shared.</li>" +
       "<li>Practice sets draw questions at random from the current filters. The seed in the address makes the same set reappear.</li></ul>" +
+      "<h2>Data booklet and calculator</h2><p>The buttons in the bottom corner (or the keys <kbd>b</kbd> and <kbd>c</kbd>) open the physics data booklet and a scientific calculator on any page, including the split view of scroll practice. " +
+      "On a wide screen they open as windows that can be dragged by their title bar (double-click it to put a window back); on a phone they open as a sheet over the lower part of the screen.</p>" +
+      "<ul><li><b>Booklet</b>: themes A to E, constants, units and prefixes, mathematical equations and uncertainties, circuit symbols and the electromagnetic spectrum. " +
+      "On a physics question it opens at that question’s theme and marks its subtopics. Search finds equations by name or symbol; “SL only” hides the higher-level equations. " +
+      "<b>Use</b> next to a constant puts its value into the calculator.</li>" +
+      "<li><b>Calculator</b>: works like a Casio in Line mode. SHIFT gives the function printed above a key (sin⁻¹, x!, 10ˣ, eˣ, STO…). Implicit multiplication comes first, so 1÷2π means 1/(2π), and −2² = −4. " +
+      "×10ˣ enters powers of ten (6.63ᴇ−34). S⇔D shows a fraction, a multiple of π or a surd; ENG steps through engineering notation. The format button (Norm, Fix, Sci) sets the number of digits. " +
+      "CONST holds the booklet’s constants and the SI prefixes; VAR holds the variables A–D, X, Y and M; FUNC has Pol, Rec, ∫, d/dx, Σ, hyperbolic functions and more. " +
+      "Solve finds X in an equation, the roots of a quadratic, cubic or quartic, or the solution of 2 or 3 simultaneous equations. On a keyboard, type the expression, press Enter, and use ↑ ↓ to recall earlier ones.</li></ul>" +
       "<h2>Keyboard</h2><table class=\"kv\"><tbody>" + keys.map(function (k) { return "<tr><th scope=\"row\"><kbd>" + esc(k[0]) + "</kbd></th><td>" + esc(k[1]) + "</td></tr>"; }).join("") + "</tbody></table>" +
       "<h2>Transcriptions</h2><p>Most questions have a transcription typed from the paper, shown on the question page next to the page image (use the switch above the question to show one or both). " +
       "Mathematics is written in LaTeX and displayed with KaTeX; figures are described in square brackets. “Copy question text” copies the transcription with its LaTeX source. Where no transcription exists, the text extracted automatically from the PDF is used for searching.</p>" +
@@ -2221,6 +2246,28 @@
       e.preventDefault();
     }
   }
+
+  // ---------------------------------------------------------------- study tools (tools.js)
+  // The question the reader is working on: the split view, the question page, or the card/block nearest
+  // the top of the screen in a feed, paper or practice set.
+  function toolContext() {
+    var id = null, dlg = $("dialog.work-dialog[open]");
+    if (dlg && dlg.getAttribute("data-qid")) id = dlg.getAttribute("data-qid");
+    else if (CUR.view === "q") id = CUR.arg;
+    else {
+      var line = window.innerHeight * 0.45, best = null;
+      $$(".mcq-card[data-id], .qblock[data-qid]", main).forEach(function (n) {
+        var rc = n.getBoundingClientRect();
+        if (rc.bottom > 60 && rc.top < line) best = n;
+        else if (!best && rc.top >= line && rc.top < window.innerHeight) best = n;
+      });
+      if (best) id = best.getAttribute("data-id") || best.getAttribute("data-qid");
+    }
+    var r = id ? DB.rowById.get(id) : null;
+    if (!r) return null;
+    return { id: r.id, subject: r.S.id, topics: r.tp.slice(), subs: r.su.slice(), label: "Q" + r.num + ", " + examShort(r.ex) };
+  }
+  if (typeof window !== "undefined") window.QApp = { loadKatex: loadKatex, context: toolContext };
 
   // ---------------------------------------------------------------- start
   function initChrome() {
